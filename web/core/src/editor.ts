@@ -13,6 +13,7 @@ import {
 import * as Y from "yjs";
 import { yCollab, ySyncAnnotation, yUndoManagerKeymap } from "y-codemirror.next";
 import { type LanguageId, languageById } from "./languages";
+import { remoteCursors } from "./remote-cursors";
 import type { Session } from "./session";
 import { type ThemeId, themeById } from "./themes";
 
@@ -83,18 +84,15 @@ const fontTheme = EditorView.theme({
 });
 
 /**
- * Remote carets as always-visible name flags, with no hover effects.
- * y-codemirror's line selection swaps the line's 6px left padding for a 4px
- * margin, which nudged fully selected lines 2px left in everyone else's view;
- * keep CodeMirror's own `.cm-line` padding instead. On the first line the
- * flag hangs below the caret, where the editor's top edge cannot clip it.
+ * Remote carets (see `remoteCursors`) as always-visible name flags. On the
+ * first line the flag hangs below the caret, where the editor's top edge
+ * cannot clip it.
  */
 export const remoteCursorTheme = EditorView.theme({
-  ".cm-yLineSelection": { margin: "0", padding: "0 2px 0 6px" },
-  ".cm-ySelectionCaret": { borderLeftWidth: "2px", borderRightWidth: "0", marginLeft: "-1px", marginRight: "-1px" },
-  ".cm-ySelectionCaretDot": { display: "none" },
-  ".cm-ySelectionInfo, .cm-ySelectionCaret:hover > .cm-ySelectionInfo": {
-    top: "auto",
+  ".cm-yRemoteCarets": { pointerEvents: "none" },
+  ".cm-yRemoteCaret": { width: "0", borderLeft: "2px solid", marginLeft: "-1px" },
+  ".cm-yRemoteFlag": {
+    position: "absolute",
     bottom: "100%",
     left: "-2px",
     padding: "1px 6px",
@@ -104,11 +102,10 @@ export const remoteCursorTheme = EditorView.theme({
     fontSize: "12px",
     fontWeight: "700",
     lineHeight: "16px",
-    opacity: "1",
-    transition: "none",
-    pointerEvents: "none",
+    whiteSpace: "nowrap",
+    userSelect: "none",
   },
-  ".cm-line:first-child .cm-ySelectionInfo, .cm-line:first-child .cm-ySelectionCaret:hover > .cm-ySelectionInfo": {
+  ".cm-yRemoteCaret-below .cm-yRemoteFlag": {
     top: "100%",
     bottom: "auto",
     borderRadius: "0 4px 4px 4px",
@@ -130,7 +127,9 @@ export function createEditor(
     extensions: [
       collabSetup,
       sizeGuard(MAX_DOC_CHARS, opts.onTooLarge ?? (() => {})),
-      yCollab(session.text, session.awareness, { undoManager }),
+      // No awareness here: y-codemirror's caret widgets are replaced by remoteCursors.
+      yCollab(session.text, null, { undoManager }),
+      remoteCursors(session.text, session.awareness),
       Prec.highest(keymap.of(yUndoManagerKeymap)),
       fontTheme,
       remoteCursorTheme,
