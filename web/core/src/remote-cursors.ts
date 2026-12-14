@@ -13,11 +13,26 @@ export interface RemoteCursor {
   head: number;
 }
 
+function validId(id: Y.ID | null): boolean {
+  return id === null || (
+    Number.isSafeInteger(id.client) && id.client >= 0 &&
+    Number.isSafeInteger(id.clock) && id.clock >= 0
+  );
+}
+
 /** Absolute index in `ytext` for an untrusted relative position, or null. */
 function indexOf(raw: unknown, ytext: Y.Text): number | null {
-  if (typeof raw !== "object" || raw === null) return null;
+  const doc = ytext.doc;
+  if (!doc || typeof raw !== "object" || raw === null) return null;
   try {
-    const abs = Y.createAbsolutePositionFromRelativePosition(Y.createRelativePositionFromJSON(raw), ytext.doc!);
+    const position = Y.createRelativePositionFromJSON(raw);
+    if (!validId(position.item) || !validId(position.type) || !Number.isSafeInteger(position.assoc)) return null;
+    // Yjs looks up named roots with Doc.get, which creates them if missing.
+    if (position.tname !== null) {
+      const root: unknown = doc.share.get(position.tname);
+      if (root !== ytext) return null;
+    }
+    const abs = Y.createAbsolutePositionFromRelativePosition(position, doc);
     return abs && abs.type === ytext ? abs.index : null;
   } catch {
     return null;
@@ -150,10 +165,8 @@ const redraw = (u: ViewUpdate): boolean =>
 
 /**
  * Remote carets and selections, drawn in CodeMirror layers next to the text
- * rather than as widgets inside it. y-codemirror's inline caret widget puts
- * an absolutely positioned name flag inside the editable text; Safari did not
- * repaint the area the flag left, so a moving caret left a trail of stale
- * flags. Layers are what CodeMirror draws its own cursor and selection with.
+ * using the same API as the local cursor and selection. This avoids drawing
+ * name flags from inline widgets, a suspected cause of stale pixels in Safari.
  */
 export function remoteCursors(ytext: Y.Text, awareness: Awareness): Extension {
   return [

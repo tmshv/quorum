@@ -1,14 +1,20 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protocols/awareness";
 import { remoteCursorsOf } from "../src/remote-cursors";
 
 const sync = (a: Y.Doc, b: Y.Doc) => Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
+const docs: Y.Doc[] = [];
+
+afterEach(() => {
+  for (const doc of docs.splice(0)) doc.destroy();
+});
 
 /** A local doc plus one remote peer whose awareness reaches the local one. */
 function room(text = "hello world") {
   const local = new Y.Doc();
   const remote = new Y.Doc();
+  docs.push(local, remote);
   remote.getText("code").insert(0, text);
   sync(remote, local);
   const me = new Awareness(local);
@@ -49,6 +55,31 @@ describe("remoteCursorsOf", () => {
       r.relay();
       expect(remoteCursorsOf(r.me, r.ytext)).toEqual([]);
     }
+  });
+
+  it("ignores positions in unknown shared types without creating those types", () => {
+    const r = room();
+    const position = Y.createRelativePositionFromTypeIndex(r.remote.getText("other"), 0);
+    r.peer.setLocalState({ cursor: { anchor: position, head: position } });
+    r.relay();
+    expect(remoteCursorsOf(r.me, r.ytext)).toEqual([]);
+    expect(r.local.share.has("other")).toBe(false);
+  });
+
+  it("rejects malformed associations on a position in the editor text", () => {
+    const r = room();
+    const position = { ...r.at(2), assoc: "after" };
+    r.peer.setLocalState({ cursor: { anchor: position, head: position } });
+    r.relay();
+    expect(remoteCursorsOf(r.me, r.ytext)).toEqual([]);
+  });
+
+  it("resolves the end of the editor text without an item ID", () => {
+    const r = room();
+    const position = r.at(r.ytext.length);
+    r.peer.setLocalState({ cursor: { anchor: position, head: position } });
+    r.relay();
+    expect(remoteCursorsOf(r.me, r.ytext)[0]).toMatchObject({ anchor: r.ytext.length, head: r.ytext.length });
   });
 
   it("follows edits made before the caret", () => {
